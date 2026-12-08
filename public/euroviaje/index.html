@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="googlebot" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="description" content="Planificador privado del viaje a Europa 2027. Acceso protegido mediante cifrado local.">
+  <link rel="canonical" href="https://lgdesign.com.ar/euroviaje/">
+  <meta name="theme-color" content="#102f2a">
+  <title>Euroviaje 2027 — Planificador privado</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#173b34;background:#eff4f0}
+    *{box-sizing:border-box}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 15% 10%,#d5e8da,transparent 55%),radial-gradient(ellipse at 90% 90%,#dce7ec,transparent 55%),#eff4f0}
+    main{width:min(100%,460px);background:#fff;border:1px solid #dbe6e0;border-radius:22px;padding:clamp(24px,5vw,42px);box-shadow:0 20px 70px #1d4c361d}
+    .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#617f75;font-weight:700}.badge{display:inline-flex;align-items:center;gap:7px;background:#eaf4ed;color:#255c45;border-radius:40px;padding:7px 12px;font-size:12px;font-weight:700;margin-top:24px}
+    h1{font-size:clamp(28px,5vw,35px);line-height:1.15;letter-spacing:-.045em;margin:18px 0 10px}p{color:#61766d;line-height:1.6;font-size:14px}label{display:block;margin:28px 0 8px;font-size:13px;font-weight:700}
+    input{width:100%;height:52px;border:1px solid #cbd8d0;border-radius:11px;padding:0 14px;font:inherit;font-size:15px;outline-offset:3px}input:focus{border-color:#287359;outline:2px solid #28735933}
+    button{margin-top:14px;border:0;border-radius:11px;height:51px;width:100%;background:#174d3d;color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer}button:hover{background:#113b2f}button:disabled{opacity:.55;cursor:wait}
+    .status{min-height:23px;margin:12px 0 0;color:#a14232;font-size:13px}.foot{font-size:12px;color:#7b8e85;border-top:1px solid #ebf0ec;padding-top:18px;margin-top:22px}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">LG DESIGN / VIAJE A EUROPA</div>
+    <span class="badge" aria-label="Acceso cifrado">🔒 Área privada</span>
+    <h1>Tu viaje, a tu ritmo.</h1>
+    <p>Ingresá la contraseña para abrir tu planificación de España y Portugal. No necesitás registrarte ni crear una cuenta.</p>
+    <form id="login" autocomplete="off">
+      <label for="password">Contraseña del viaje</label>
+      <input id="password" type="password" name="password" required autocomplete="current-password" minlength="16" autofocus spellcheck="false">
+      <button id="unlock" type="submit">Abrir mi plan →</button>
+      <p class="status" id="status" role="alert" aria-live="polite"></p>
+    </form>
+    <p class="foot">El contenido se descifra en tu dispositivo. Los cambios del plan se guardan en este navegador; exportá tu JSON para tener una copia o usar otro dispositivo.</p>
+  </main>
+  <script>
+    const form = document.querySelector('#login');
+    const button = document.querySelector('#unlock');
+    const status = document.querySelector('#status');
+    const b64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      status.textContent = 'Abriendo el plan…';
+      const password = document.querySelector('#password').value;
+      try {
+        if (!crypto?.subtle || !('DecompressionStream' in window)) throw new Error('Actualizá el navegador para abrir el plan cifrado.');
+        const response = await fetch('./app.enc.json', { cache: 'no-store' });
+        if (!response.ok) throw new Error('El plan todavía no se publicó. Falta cargar el archivo cifrado.');
+        const payload = await response.json();
+        if (payload.version !== 1 || payload.algorithm !== 'AES-256-GCM+PBKDF2-SHA256+gzip') throw new Error('Formato de plan no compatible.');
+        const secret = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+        const key = await crypto.subtle.deriveKey(
+          { name:'PBKDF2', salt:b64(payload.salt), iterations:payload.iterations, hash:'SHA-256' },
+          secret, {name:'AES-GCM',length:256}, false, ['decrypt']
+        );
+        const compressed = await crypto.subtle.decrypt({ name:'AES-GCM',iv:b64(payload.iv),tagLength:128 }, key, b64(payload.ciphertext));
+        const readable = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+        const bytes = await new Response(readable).arrayBuffer();
+        let html = new TextDecoder().decode(bytes);
+        if (!/<html\b/i.test(html)) throw new Error('El archivo de viaje no tiene un formato válido.');
+        const robot = '<meta name="robots" content="noindex,nofollow,noarchive,nosnippet"><meta name="googlebot" content="noindex,nofollow">';
+        html = html.replace(/<head([^>]*)>/i, (match) => match + robot);
+        document.open(); document.write(html); document.close();
+      } catch (error) {
+        status.textContent = error?.name === 'OperationError' ? 'Contraseña incorrecta. Volvé a intentarlo.' : (error?.message || 'No se pudo abrir el plan.');
+      } finally {
+        // Once decrypted the document has been replaced, otherwise restore the form.
+        const submit = document.querySelector('#unlock');
+        if (submit) submit.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
